@@ -17,7 +17,8 @@ map_ptx_to_jl_frag = Dict(
                             "s32" => Int32(42),
                             "f16" => ntuple(i -> VecElement{Float16}(42), 2),
                             "bf16" => reinterpret(UInt32, fill(BFloat16(42), 2))[1],
-                            "f32" => Float32(42)
+                            "f32" => Float32(42),
+                            "f64" => Float64(42)
                             )
 # Return specific matrix shape given operation configuration
 function get_array_shape(mat, mnk, layout)
@@ -351,8 +352,10 @@ end
             @test all(BigFloat.(s_rm) .<= exact)
             @test all(exact .<= BigFloat.(s_rp))
             @test all(s_rm .<= s_rn .<= s_rp)
-            # Toward zero: Down for positive results, Up for negative ones.
-            @test s_rz == ifelse.(exact .< 0, s_rp, s_rm)
+            # Toward zero lies between Down and Up. (It is not simply Down for positive
+            # and Up for negative exact results: each of the K fused steps rounds toward
+            # zero, and partial sums can have a different sign than the final result.)
+            @test all(s_rm .<= s_rz .<= s_rp)
             @test any(exact .< 0) && any(exact .> 0)
             @test any(s_rz .!= s_rm)
 
@@ -638,8 +641,9 @@ if capability(device()) >= v"8.0"
         @eval function kernel_f64(a_dev, b_dev, c_dev, d_dev)
             conf = Config{8, 8, 4, Float64}
 
-            a_frag = load_a(pointer(a_dev), 8, $a_layout, conf)
-            b_frag = load_b(pointer(b_dev), 4, $b_layout, conf)
+            # leading dimension of the *stored* array: A is 8x4, B is 4x8
+            a_frag = load_a(pointer(a_dev), $(a_layout == ColMajor ? 8 : 4), $a_layout, conf)
+            b_frag = load_b(pointer(b_dev), $(b_layout == ColMajor ? 4 : 8), $b_layout, conf)
 
             if $do_mac
                 c_frag = load_c(pointer(c_dev), 8, $c_layout, conf)
