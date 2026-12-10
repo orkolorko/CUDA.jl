@@ -326,6 +326,36 @@ end
             # i.e. we are genuinely exercising directed rounding.
             @test any(d_rm .!= d_rp)
 
+            # Mixed-sign inputs: now RoundToZero must differ from RoundDown wherever
+            # the result is negative. Check the rounding directions against an exact
+            # (BigFloat) reference instead of a floating-point one.
+            a_s = (rand(Float64, a_shape) .- 0.5) .* Float64(π)
+            b_s = (rand(Float64, b_shape) .- 0.5) .* Float64(ℯ)
+            c_s = (rand(Float64, cd_shape) .- 0.5) .* Float64(π)
+            a_s_dev = CuArray(a_s); b_s_dev = CuArray(b_s); c_s_dev = CuArray(c_s)
+            run_signed(rmode) = begin
+                d_dev = CuArray{Float64}(undef, cd_shape)
+                @cuda threads=32 kernel_rmode(a_s_dev, b_s_dev, c_s_dev, d_dev, rmode)
+                Array(d_dev)
+            end
+            s_rn = run_signed(RoundNearest)
+            s_rz = run_signed(RoundToZero)
+            s_rp = run_signed(RoundUp)
+            s_rm = run_signed(RoundDown)
+
+            exact = setprecision(BigFloat, 512) do
+                ea = BigFloat.(a_layout == "col" ? a_s : transpose(a_s))
+                eb = BigFloat.(b_layout == "col" ? b_s : transpose(b_s))
+                ea * eb + BigFloat.(c_s)
+            end
+            @test all(BigFloat.(s_rm) .<= exact)
+            @test all(exact .<= BigFloat.(s_rp))
+            @test all(s_rm .<= s_rn .<= s_rp)
+            # Toward zero: Down for positive results, Up for negative ones.
+            @test s_rz == ifelse.(exact .< 0, s_rp, s_rm)
+            @test any(exact .< 0) && any(exact .> 0)
+            @test any(s_rz .!= s_rm)
+
             # The bare 3-arg form must equal the explicit RoundNearest form.
             @eval function kernel_default(a_dev, b_dev, c_dev, d_dev)
                 a_frag = $lda(pointer(a_dev), $(a_shape[1]))

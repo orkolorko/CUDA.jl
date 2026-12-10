@@ -233,7 +233,7 @@ for ops in all_ldst_ops,
     ccall_name = "$llvm_intr"
 
     ptr_ty = :(LLVMPtr{$arr_ty, $addr_space_int})
-    req = elem_type == "bf16" ? :(require_sm_80()) :
+    req = elem_type in ("bf16", "f64") ? :(require_sm_80()) :
           elem_type in ("u8", "s8", "s32") ? :(require_sm_72()) : :(require_sm_70())
 
     if sz == 1
@@ -315,7 +315,8 @@ export llvm_wmma_store
     frag_vars = ntuple(i -> :(data[$i]), sz)
 
     ptr_ty = :(LLVMPtr{$arr_ty, $addr_space_int})
-    req = elem_type == "s32" ? :(require_sm_72()) : :(require_sm_70())
+    req = elem_type == "f64" ? :(require_sm_80()) :
+          elem_type == "s32" ? :(require_sm_72()) : :(require_sm_70())
 
     @eval @device_function function $func_name(dst_addr, data, stride)
         $req
@@ -449,10 +450,21 @@ for ops in [wmma_double_ops],
     c_vars = ntuple(i -> :(c[$i]), c_sz)
 
     if d_sz == 1
-        @eval @device_function $func_name(a, b, c) = tuple(ccall($llvm_intr, llvmcall, $d_frag_ty, ($(a_types...), $(b_types...), $(c_types...)), $(a_vars...), $(b_vars...), $(c_vars...)))
+        @eval @device_function function $func_name(a, b, c)
+            require_sm_80()
+            tuple(ccall($llvm_intr, llvmcall, $d_frag_ty,
+                        ($(a_types...), $(b_types...), $(c_types...)),
+                        $(a_vars...), $(b_vars...), $(c_vars...)))
+        end
     else
         struct_ty = Symbol("LLVMStruct$d_sz")
-        @eval @device_function $func_name(a, b, c) = convert(NTuple{$d_sz, $d_frag_ty}, ccall($llvm_intr, llvmcall, $struct_ty{$d_frag_ty}, ($(a_types...), $(b_types...), $(c_types...)), $(a_vars...), $(b_vars...), $(c_vars...)))
+        @eval @device_function function $func_name(a, b, c)
+            require_sm_80()
+            convert(NTuple{$d_sz, $d_frag_ty},
+                    ccall($llvm_intr, llvmcall, $struct_ty{$d_frag_ty},
+                          ($(a_types...), $(b_types...), $(c_types...)),
+                          $(a_vars...), $(b_vars...), $(c_vars...)))
+        end
     end
     @eval export $func_name
     @eval @doc (@doc llvm_wmma_mma) $func_name
