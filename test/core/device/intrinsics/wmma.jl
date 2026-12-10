@@ -62,6 +62,10 @@ end
             if (capability(device()) < v"8.0" || host_bf16_broken) && elem_type == "bf16"
                 continue
             end
+            # Skip Float64 WMMA (m8n8k4) on pre-Ampere devices
+            if capability(device()) < v"8.0" && elem_type == "f64"
+                continue
+            end
 
             shape = CUDA.WMMA.get_hl_shape(mnk[1], mnk[2], mnk[3])
 
@@ -133,6 +137,10 @@ end
             if (capability(device()) < v"8.0" || host_bf16_broken) && elem_type == "bf16"
                 continue
             end
+            # Skip Float64 WMMA (m8n8k4) on pre-Ampere devices
+            if capability(device()) < v"8.0" && elem_type == "f64"
+                continue
+            end
 
             shape = CUDA.WMMA.get_hl_shape(mnk[1], mnk[2], mnk[3])
 
@@ -195,6 +203,10 @@ end
             end
             # Skip BFloat16 WMMA on pre-Ampere devices, or when the host can't verify it
             if (capability(device()) < v"8.0" || host_bf16_broken) && ab_elem_type == "bf16"
+                continue
+            end
+            # Skip Float64 WMMA (m8n8k4) on pre-Ampere devices
+            if capability(device()) < v"8.0" && ab_elem_type == "f64"
                 continue
             end
 
